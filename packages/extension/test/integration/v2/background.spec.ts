@@ -1,10 +1,10 @@
 /* tslint:disable:no-empty */
 require('../../spec_helper')
-const _ = require('lodash')
-const http = require('http')
-const socket = require('@packages/socket')
-const mockRequire = require('mock-require')
-const client = require('../../../app/v2/client')
+import _ from 'lodash'
+import http from 'http'
+import * as socket from '@packages/socket'
+import mockRequire from 'mock-require'
+import * as client from '../../../app/v2/client'
 
 const browser = {
   cookies: {

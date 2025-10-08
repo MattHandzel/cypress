@@ -1,16 +1,12 @@
 require('../spec_helper')
 
-let { exec } = require('child_process')
-let fs = require('fs-extra')
-const eol = require('eol')
-const path = require('path')
-const Promise = require('bluebird')
-const extension = require('../../index')
+import { exec } from 'child_process'
+import fs from 'fs-extra'
+import eol from 'eol'
+import path from 'path'
+import extension from '../../index'
 
 const cwd = process.cwd()
-
-fs = Promise.promisifyAll(fs)
-exec = Promise.promisify(exec)
 
 describe('Extension', () => {
   context('.getCookieUrl', () => {
@@ -108,11 +104,11 @@ describe('Extension', () => {
     })
 
     it('does not mutate background.js', function () {
-      return fs.readFileAsync(this.src, 'utf8')
+      return fs.readFile(this.src, 'utf8')
       .then((str) => {
         return extension.setHostAndPath('http://dev.local:8080', '/__foo')
         .then(() => {
-          return fs.readFileAsync(this.src, 'utf8')
+          return fs.readFile(this.src, 'utf8')
         }).then((str2) => {
           expect(str).to.eq(str2)
         })
@@ -122,14 +118,21 @@ describe('Extension', () => {
 
   context('manifest', () => {
     it('has a key that resolves to the static extension ID', () => {
-      return fs.readJsonAsync(path.join(cwd, 'app/v2/manifest.json'))
-      .then((manifest) => {
+      return fs.readJson(path.join(cwd, 'app/v2/manifest.json'))
+      .then(async (manifest) => {
         const cmd = `echo \"${manifest.key}\" | openssl base64 -d -A | shasum -a 256 | head -c32 | tr 0-9a-f a-p`
 
-        return exec(cmd)
-        .then((stdout) => {
-          expect(stdout).to.eq('caljajdfkjjjdehjdoimjkkakekklcck')
+        const stdout = await new Promise((resolve, reject) => {
+          exec(cmd, (error, stdout) => {
+            if (error) {
+              reject(error)
+            }
+
+            resolve(stdout)
+          })
         })
+
+        expect(stdout).to.eq('caljajdfkjjjdehjdoimjkkakekklcck')
       })
     })
   })
