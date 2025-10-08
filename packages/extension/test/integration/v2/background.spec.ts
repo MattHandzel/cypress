@@ -1,116 +1,139 @@
-/* tslint:disable:no-empty */
-require('../../spec_helper')
+import { describe, it, expect, vi } from 'vitest'
 import _ from 'lodash'
 import http from 'http'
 import * as socket from '@packages/socket'
-import mockRequire from 'mock-require'
-import * as client from '../../../app/v2/client'
+import { connect } from '../../../app/v2/client'
+import EventEmitter from 'events'
+import { SocketShape } from '@packages/socket/lib/types'
+import browser from 'webextension-polyfill'
+import { automation } from '../../../app/v2/background'
 
-const browser = {
-  cookies: {
-    onChanged: {
-      addListener () {},
-    },
-  },
-  downloads: {
-    onCreated: {
-      addListener () {},
-    },
-    onChanged: {
-      addListener () {},
-    },
-  },
-  runtime: {},
-  browsingData: {
-    remove () {},
-  },
-}
+vi.mock('../../../app/v2/client', async (importActual) => {
+  const actual = await importActual()
 
-mockRequire('webextension-polyfill', browser)
+  return {
+    // @ts-expect-error
+    ...actual,
+    connect: vi.fn(),
+  }
+})
 
-const background = require('../../../app/v2/background')
-const { expect } = require('chai')
+vi.mock('webextension-polyfill', () => {
+  return {
+    default: {
+      cookies: {
+        onChanged: {
+          addListener: vi.fn(),
+        },
+      },
+      downloads: {
+        onCreated: {
+          addListener: vi.fn(),
+        },
+        onChanged: {
+          addListener: vi.fn(),
+        },
+      },
+      runtime: {},
+      browsingData: {
+        remove: vi.fn(),
+      },
+    },
+  }
+})
 
 const PORT = 12345
 
 describe('app/background', () => {
-  beforeEach(function (done) {
-    global.window = {}
+  let httpSrv: http.Server
+  let server: http.Server
+  let connectWrapper
 
-    this.httpSrv = http.createServer()
-    this.server = socket.server(this.httpSrv, { path: '/__socket' })
+  beforeEach(async () => {
+    vi.resetAllMocks()
+    vi.stubGlobal('window', {})
 
+    httpSrv = http.createServer()
+
+    // @ts-expect-error
+    server = socket.server(httpSrv, { path: '/__socket' })
+
+    // use an event emitter and wrap in in a vitest mock to assert on calls
+    const webSocketEventBus = new EventEmitter()
     const ws = {
-      on: sinon.stub(),
-      emit: sinon.stub(),
-    }
+      on: vi.fn().mockImplementation(webSocketEventBus.on),
+      emit: vi.fn(webSocketEventBus.emit),
+    } as unknown as SocketShape
 
-    sinon.stub(client, 'connect').returns(ws)
+    vi.mocked(connect).mockReturnValue(ws)
 
-    browser.runtime.getBrowserInfo = sinon.stub().resolves({ name: 'Firefox' }),
+    browser.runtime.getBrowserInfo = vi.fn().mockResolvedValue({ name: 'Firefox' })
 
-    this.connect = async (options = {}) => {
-      const ws = background.connect(`http://localhost:${PORT}`, '/__socket.io')
+    connectWrapper = async (options = {}) => {
+      const ws = automation.connect(`http://localhost:${PORT}`, '/__socket.io')
 
       // skip 'connect' and 'automation:client:connected' and trigger
       // the handler that kicks everything off
-      await ws.on.withArgs('automation:config').args[0][1](options)
+      ws.emit('automation:config', options)
+
+      await new Promise<void>((resolve) => setTimeout(resolve, 1))
 
       return ws
     }
 
-    this.httpSrv.listen(PORT, done)
-  })
-
-  afterEach(function (done) {
-    this.server.close()
-
-    this.httpSrv.close(() => {
-      done()
+    return new Promise<void>((resolve) => {
+      httpSrv.listen(PORT, resolve)
     })
   })
 
-  context('.connect', () => {
+  afterEach(function () {
+    server.close()
+
+    return new Promise<void>((resolve) => {
+      httpSrv.close(() => {
+        resolve()
+      })
+    })
+  })
+
+  describe('.connect', () => {
     it('emits \'automation:client:connected\'', async function () {
-      const ws = background.connect(`http://localhost:${PORT}`, '/__socket.io')
+      const ws = automation.connect(`http://localhost:${PORT}`, '/__socket.io')
 
-      await ws.on.withArgs('connect').args[0][1]()
+      ws.emit('connect')
 
-      expect(ws.emit).to.be.calledWith('automation:client:connected')
+      expect(ws.emit).toHaveBeenCalledWith('automation:client:connected')
     })
 
     it('listens to cookie changes', async function () {
-      const addListener = sinon.stub(browser.cookies.onChanged, 'addListener')
+      await connectWrapper()
 
-      await this.connect()
-
-      expect(addListener).to.be.calledOnce
+      expect(browser.cookies.onChanged.addListener).toHaveBeenCalledOnce()
     })
   })
 
-  context('cookies', () => {
+  describe('cookies', () => {
     it('onChanged does not emit when cause is overwrite', async function () {
-      const addListener = sinon.stub(browser.cookies.onChanged, 'addListener')
-      const ws = await this.connect()
-      const fn = addListener.getCall(0).args[0]
+      const ws = await connectWrapper()
+      const fn = browser.cookies.onChanged.addListener.mock.calls[0][0]
 
       fn({ cause: 'overwrite' })
 
-      expect(ws.emit).not.to.be.calledWith('automation:push:request')
+      expect(ws.emit).not.toHaveBeenCalledWith('automation:push:request')
     })
 
     it('onChanged emits automation:push:request change:cookie', async function () {
       const info = { cause: 'explicit', cookie: { name: 'foo', value: 'bar' } }
 
-      sinon.stub(browser.cookies.onChanged, 'addListener').yields(info)
+      browser.cookies.onChanged.addListener.mockImplementation((fn) => fn(info))
 
-      const ws = await this.connect()
+      const ws = await connectWrapper()
 
-      expect(ws.emit).to.be.calledWith('automation:push:request', 'change:cookie', info)
+      expect(ws.emit).toHaveBeenCalledWith('automation:push:request', 'change:cookie', info)
     })
   })
 
-  context('downloads', () => {
+  describe('downloads', () => {
     it('onCreated emits automation:push:request create:download', async function () {
       const downloadItem = {
         id: '1',
@@ -119,11 +142,11 @@ describe('app/background', () => {
         url: 'http://localhost:1234/download.csv',
       }
 
-      sinon.stub(browser.downloads.onCreated, 'addListener').yields(downloadItem)
+      browser.downloads.onCreated.addListener.mockImplementation((fn) => fn(downloadItem))
 
-      const ws = await this.connect()
+      const ws = await connectWrapper()
 
-      expect(ws.emit).to.be.calledWith('automation:push:request', 'create:download', {
+      expect(ws.emit).toHaveBeenCalledWith('automation:push:request', 'create:download', {
         id: `${downloadItem.id}`,
         filePath: downloadItem.filename,
         mime: downloadItem.mime,
@@ -139,11 +162,11 @@ describe('app/background', () => {
         },
       }
 
-      sinon.stub(browser.downloads.onChanged, 'addListener').yields(downloadDelta)
+      browser.downloads.onChanged.addListener.mockImplementation((fn) => fn(downloadDelta))
 
-      const ws = await this.connect()
+      const ws = await connectWrapper()
 
-      expect(ws.emit).to.be.calledWith('automation:push:request', 'complete:download', {
+      expect(ws.emit).toHaveBeenCalledWith('automation:push:request', 'complete:download', {
         id: `${downloadDelta.id}`,
       })
     })
@@ -156,11 +179,11 @@ describe('app/background', () => {
         },
       }
 
-      sinon.stub(browser.downloads.onChanged, 'addListener').yields(downloadDelta)
+      browser.downloads.onChanged.addListener.mockImplementation((fn) => fn(downloadDelta))
 
-      const ws = await this.connect()
+      const ws = await connectWrapper()
 
-      expect(ws.emit).to.be.calledWith('automation:push:request', 'canceled:download', {
+      expect(ws.emit).toHaveBeenCalledWith('automation:push:request', 'canceled:download', {
         id: `${downloadDelta.id}`,
       })
     })
@@ -169,13 +192,12 @@ describe('app/background', () => {
       const downloadDelta = {
         id: '1',
       }
-      const addListener = sinon.stub(browser.downloads.onChanged, 'addListener')
 
-      const ws = await this.connect()
+      browser.downloads.onChanged.addListener.mockImplementation((fn) => fn(downloadDelta))
 
-      addListener.getCall(0).args[0](downloadDelta)
+      const ws = await connectWrapper()
 
-      expect(ws.emit).not.to.be.calledWith('automation:push:request')
+      expect(ws.emit).not.toHaveBeenCalledWith('automation:push:request')
     })
 
     it('onChanged does not emit if state.current is not "complete"', async function () {
@@ -185,59 +207,67 @@ describe('app/background', () => {
           current: 'inprogress',
         },
       }
-      const addListener = sinon.stub(browser.downloads.onChanged, 'addListener')
 
-      const ws = await this.connect()
+      browser.downloads.onChanged.addListener.mockImplementation((fn) => fn(downloadDelta))
 
-      addListener.getCall(0).args[0](downloadDelta)
+      const ws = await connectWrapper()
 
-      expect(ws.emit).not.to.be.calledWith('automation:push:request')
+      expect(ws.emit).not.toHaveBeenCalledWith('automation:push:request')
     })
 
     it('does not add downloads listener if in non-Firefox browser', async function () {
       browser.runtime.getBrowserInfo = undefined
 
-      const onCreated = sinon.stub(browser.downloads.onCreated, 'addListener')
-      const onChanged = sinon.stub(browser.downloads.onChanged, 'addListener')
+      await connectWrapper()
 
-      await this.connect()
-
-      expect(onCreated).not.to.be.called
-      expect(onChanged).not.to.be.called
+      expect(browser.downloads.onCreated.addListener).not.toHaveBeenCalled()
+      expect(browser.downloads.onChanged.addListener).not.toHaveBeenCalled()
     })
   })
 
-  context('integration', () => {
-    beforeEach(function (done) {
-      done = _.once(done)
+  describe('integration', () => {
+    let socket: SocketShape
 
-      client.connect.restore()
+    beforeEach(async function () {
+      const { connect: connectActual } = await vi.importActual<typeof import('../../../app/v2/client')>('../../../app/v2/client')
 
-      this.server.on('connection', (socket1) => {
-        this.socket = socket1
+      vi.mocked(connect).mockImplementation(connectActual)
 
-        done()
+      await new Promise<void>((resolve) => {
+        server.on('connection', (socket1) => {
+          socket = socket1
+
+          resolve()
+        })
+
+        automation.connect(`http://localhost:${PORT}`, '/__socket')
       })
-
-      this.client = background.connect(`http://localhost:${PORT}`, '/__socket')
     })
 
     describe('reset:browser:state', () => {
       beforeEach(() => {
-        sinon.stub(browser.browsingData, 'remove').withArgs({}, { cache: true, cookies: true, downloads: true, formData: true, history: true, indexedDB: true, localStorage: true, passwords: true, pluginData: true, serviceWorkers: true }).resolves()
+        browser.browsingData.remove.mockImplementation((args, options) => {
+          if (_.isEqual(args, {}) && _.isEqual(options, { cache: true, cookies: true, downloads: true, formData: true, history: true, indexedDB: true, localStorage: true, passwords: true, pluginData: true, serviceWorkers: true })) {
+            return Promise.resolve()
+          }
+
+          Promise.reject(new Error('Unexpected arguments'))
+        })
       })
 
-      it('resets the browser state', function (done) {
-        this.socket.on('automation:response', (id, obj) => {
-          expect(id).to.eq(123)
-          expect(obj.response).to.be.undefined
+      it('resets the browser state', function () {
+        return new Promise<void>((resolve) => {
+          socket.on('automation:response', (id, obj) => {
+            expect(id).toEqual(123)
+            expect(obj.response).toBeUndefined()
 
-          expect(browser.browsingData.remove).to.be.called
+            expect(browser.browsingData.remove).toHaveBeenCalled()
 
-          done()
+            resolve()
+          })
+
+          server.emit('automation:request', 123, 'reset:browser:state')
         })
-
-        this.server.emit('automation:request', 123, 'reset:browser:state')
       })
     })
   })

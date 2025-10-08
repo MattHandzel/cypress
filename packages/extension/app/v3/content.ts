@@ -6,6 +6,7 @@
 // messaging API it can access to communicate with the background service
 // worker script. so essentially, it's an intermediary between Cypress and
 // the extension background script
+// @ts-expect-error
 const port = chrome.runtime.connect()
 
 // this listens for messages from the main window that Cypress runs on. it's

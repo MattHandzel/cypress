@@ -1,15 +1,26 @@
-require('../spec_helper')
-
+import { describe, it, expect, vi } from 'vitest'
 import { exec } from 'child_process'
 import fs from 'fs-extra'
 import eol from 'eol'
 import path from 'path'
 import extension from '../../index'
 
+vi.mock('../../index', async (importActual) => {
+  const actual = await importActual()
+
+  return {
+    default: {
+      // @ts-expect-error
+      ...actual.default,
+      getPathToExtension: vi.fn(),
+    },
+  }
+})
+
 const cwd = process.cwd()
 
 describe('Extension', () => {
-  context('.getCookieUrl', () => {
+  describe('.getCookieUrl', () => {
     it('returns cookie url', () => {
       expect(extension.getCookieUrl({
         name: 'foo',
@@ -17,63 +28,76 @@ describe('Extension', () => {
         path: '/foo/bar',
         domain: 'www.google.com',
         secure: true,
-      })).to.eq('https://www.google.com/foo/bar')
+      })).toEqual('https://www.google.com/foo/bar')
     })
   })
 
-  context('.getPathToExtension', () => {
+  describe('.getPathToExtension', () => {
+    beforeEach(async () => {
+      const { getPathToExtension } = (await vi.importActual<typeof import('../../index')>('../../index')).default
+
+      // use the actual implementation for these tests
+      vi.mocked(extension.getPathToExtension).mockImplementation(getPathToExtension)
+    })
+
     it('returns path to dist/v2', () => {
       const result = extension.getPathToExtension()
       const expected = path.join(cwd, 'dist', 'v2')
 
-      expect(path.normalize(result)).to.eq(path.normalize(expected))
+      expect(path.normalize(result)).toEqual(path.normalize(expected))
     })
 
     it('returns path to files in dist/v2', () => {
       const result = extension.getPathToExtension('background.js')
       const expected = path.join(cwd, '/dist/v2/background.js')
 
-      expect(path.normalize(result)).to.eq(path.normalize(expected))
+      expect(path.normalize(result)).toEqual(path.normalize(expected))
     })
   })
 
-  context('.getPathToV3Extension', () => {
+  describe('.getPathToV3Extension', () => {
     it('returns path to dist/v3', () => {
       const result = extension.getPathToV3Extension()
       const expected = path.join(cwd, 'dist', 'v3')
 
-      expect(path.normalize(result)).to.eq(path.normalize(expected))
+      expect(path.normalize(result)).toEqual(path.normalize(expected))
     })
   })
 
-  context('.getPathToTheme', () => {
+  describe('.getPathToTheme', () => {
     it('returns path to theme', () => {
       const result = extension.getPathToTheme()
       const expected = path.join(cwd, 'theme')
 
-      expect(path.normalize(result)).to.eq(path.normalize(expected))
+      expect(path.normalize(result)).toEqual(path.normalize(expected))
     })
   })
 
-  context('.getPathToRoot', () => {
+  describe('.getPathToRoot', () => {
     it('returns path to root', () => {
-      expect(extension.getPathToRoot()).to.eq(cwd)
+      expect(extension.getPathToRoot()).toEqual(cwd)
     })
   })
 
-  context('.setHostAndPath', () => {
-    beforeEach(function () {
-      this.src = path.join(cwd, 'test', 'helpers', 'background.js')
+  describe('.setHostAndPath', () => {
+    let src: string
 
-      return sinon.stub(extension, 'getPathToExtension')
-      .withArgs('background.js').returns(this.src)
+    beforeEach(function () {
+      src = path.join(cwd, 'test', 'helpers', 'background.js')
+
+      vi.mocked(extension.getPathToExtension).mockImplementation((file) => {
+        if (file === 'background.js') {
+          return src
+        }
+
+        throw new Error(`Unexpected file: ${file}`)
+      })
     })
 
-    it('rewrites the background.js source', () => {
-      return extension.setHostAndPath('http://dev.local:8080', '/__foo')
-      .then((str) => {
-        const result = eol.auto(str)
-        const expected = eol.auto(`\
+    it('rewrites the background.js source', async () => {
+      const str = await extension.setHostAndPath('http://dev.local:8080', '/__foo')
+      const result = eol.auto(str)
+      const expected = eol.auto(`\
 (function() {
   var HOST, PATH, automation, client, fail, invoke,
     slice = [].slice;
@@ -99,41 +123,36 @@ describe('Extension', () => {
 \
 `)
 
-        expect(result).to.eq(expected)
-      })
+      expect(result).toEqual(expected)
     })
 
-    it('does not mutate background.js', function () {
-      return fs.readFile(this.src, 'utf8')
-      .then((str) => {
-        return extension.setHostAndPath('http://dev.local:8080', '/__foo')
-        .then(() => {
-          return fs.readFile(this.src, 'utf8')
-        }).then((str2) => {
-          expect(str).to.eq(str2)
-        })
-      })
+    it('does not mutate background.js', async () => {
+      const str = await fs.readFile(src, 'utf8')
+
+      await extension.setHostAndPath('http://dev.local:8080', '/__foo')
+
+      const str2 = await fs.readFile(src, 'utf8')
+
+      expect(str).toEqual(str2)
     })
   })
 
-  context('manifest', () => {
-    it('has a key that resolves to the static extension ID', () => {
-      return fs.readJson(path.join(cwd, 'app/v2/manifest.json'))
-      .then(async (manifest) => {
-        const cmd = `echo \"${manifest.key}\" | openssl base64 -d -A | shasum -a 256 | head -c32 | tr 0-9a-f a-p`
+  describe('manifest', () => {
+    it('has a key that resolves to the static extension ID', async () => {
+      const manifest = await fs.readJson(path.join(cwd, 'app/v2/manifest.json'))
+      const cmd = `echo \"${manifest.key}\" | openssl base64 -d -A | shasum -a 256 | head -c32 | tr 0-9a-f a-p`
 
-        const stdout = await new Promise((resolve, reject) => {
-          exec(cmd, (error, stdout) => {
-            if (error) {
-              reject(error)
-            }
+      const stdout = await new Promise((resolve, reject) => {
+        exec(cmd, (error, stdout) => {
+          if (error) {
+            reject(error)
+          }
 
-            resolve(stdout)
-          })
+          resolve(stdout)
         })
-
-        expect(stdout).to.eq('caljajdfkjjjdehjdoimjkkakekklcck')
       })
+
+      expect(stdout).toEqual('caljajdfkjjjdehjdoimjkkakekklcck')
     })
   })
 })

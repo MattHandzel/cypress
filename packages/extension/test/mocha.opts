@@ -1,6 +1,0 @@
-test/unit
-test/integration
---compilers ts:@packages/ts/register
---reporter spec
---timeout 10000
---recursive

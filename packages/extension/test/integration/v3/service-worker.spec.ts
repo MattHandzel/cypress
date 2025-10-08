@@ -1,60 +1,58 @@
-require('../../spec_helper')
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 
 describe('app/v3/service-worker', () => {
   let chrome
   let port
 
-  before(() => {
+  beforeAll(() => {
     chrome = {
       runtime: {
         onConnect: {
-          addListener: sinon.stub(),
+          addListener: vi.fn(),
         },
       },
       tabs: {
-        query: sinon.stub(),
-        update: sinon.stub(),
+        query: vi.fn(),
+        update: vi.fn(),
       },
       storage: {
         local: {
-          set: sinon.stub(),
-          get: sinon.stub(),
+          set: vi.fn(),
+          get: vi.fn(),
         },
       },
     }
 
     global.chrome = chrome
-
-    require('../../../app/v3/service-worker')
   })
 
   beforeEach(() => {
-    chrome.tabs.query.reset()
-    chrome.tabs.update.reset()
-    chrome.storage.local.set.reset()
-    chrome.storage.local.get.reset()
+    vi.resetModules()
+    vi.clearAllMocks()
 
     port = {
       onMessage: {
-        addListener: sinon.stub(),
+        addListener: vi.fn(),
       },
-      postMessage: sinon.stub(),
+      postMessage: vi.fn(),
     }
   })
 
-  it('adds onConnect listener', () => {
-    expect(chrome.runtime.onConnect.addListener).to.be.calledWith(sinon.match.func)
+  it('adds onConnect listener', async () => {
+    await vi.importActual('../../../app/v3/service-worker')
+    expect(chrome.runtime.onConnect.addListener).toHaveBeenCalledWith(expect.any(Function))
   })
 
-  it('adds port onMessage listener', () => {
-    chrome.runtime.onConnect.addListener.yield(port)
+  it('adds port onMessage listener', async () => {
+    chrome.runtime.onConnect.addListener.mockImplementation((fn) => fn(port))
+    await vi.importActual('../../../app/v3/service-worker')
 
-    expect(port.onMessage.addListener).to.be.calledWith(sinon.match.func)
+    expect(port.onMessage.addListener).toHaveBeenCalledWith(expect.any(Function))
   })
 
   describe('on message', () => {
     beforeEach(() => {
-      chrome.runtime.onConnect.addListener.yield(port)
+      chrome.runtime.onConnect.addListener.mockImplementation((fn) => fn(port))
     })
 
     describe('activate:main:tab', () => {
@@ -62,29 +60,32 @@ describe('app/v3/service-worker', () => {
       const tab2 = { id: '2', url: 'some://other.url' }
 
       beforeEach(() => {
-        chrome.tabs.query.resolves([tab1, tab2])
+        chrome.tabs.query.mockResolvedValue([tab1, tab2])
       })
 
       describe('when there is a most recent url', () => {
         beforeEach(() => {
-          chrome.storage.local.get.callsArgWith(1, { mostRecentUrl: tab1.url })
+          chrome.storage.local.get.mockImplementation((key, callback) => callback({ mostRecentUrl: tab1.url }))
         })
 
         it('activates the tab matching the url', async () => {
-          await port.onMessage.addListener.yield({ message: 'activate:main:tab' })[0]
+          port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'activate:main:tab' }))
 
-          expect(chrome.tabs.update).to.be.calledWith(tab1.id, { active: true })
+          await vi.importActual('../../../app/v3/service-worker')
+
+          expect(chrome.tabs.update).toHaveBeenCalledWith(tab1.id, { active: true })
         })
 
         describe('but no tab matches the most recent url', () => {
           beforeEach(() => {
-            chrome.tabs.query.reset()
-            chrome.tabs.query.resolves([tab2])
+            chrome.tabs.query.mockResolvedValue([tab2])
           })
 
           it('does not try to activate any tabs', async () => {
-            await port.onMessage.addListener.yield({ message: 'activate:main:tab' })[0]
-            expect(chrome.tabs.update).not.to.be.called
+            port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'activate:main:tab' }))
+            await vi.importActual('../../../app/v3/service-worker')
+
+            expect(chrome.tabs.update).not.toHaveBeenCalled()
           })
         })
 
@@ -92,28 +93,31 @@ describe('app/v3/service-worker', () => {
           let err
 
           beforeEach(() => {
-            sinon.stub(console, 'log')
+            vi.spyOn(console, 'log').mockImplementation(() => undefined)
             err = new Error('uh oh')
-            chrome.tabs.update.rejects(err)
+            chrome.tabs.update.mockRejectedValue(err)
           })
 
           it('is a noop, logging the error', async () => {
-            await port.onMessage.addListener.yield({ message: 'activate:main:tab' })[0]
+            port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'activate:main:tab' }))
+            await vi.importActual('../../../app/v3/service-worker')
 
             // eslint-disable-next-line no-console
-            expect(console.log).to.be.calledWith('Activating main Cypress tab errored:', err)
+            expect(console.log).toHaveBeenCalledWith('Activating main Cypress tab errored:', err)
           })
         })
       })
 
       describe('when there is not a most recent url', () => {
         beforeEach(() => {
-          chrome.storage.local.get.callsArgWith(1, {})
+          chrome.storage.local.get.mockImplementation((key, callback) => callback({}))
         })
 
         it('does not try to activate any tabs', async () => {
-          await port.onMessage.addListener.yield({ message: 'activate:main:tab' })[0]
-          expect(chrome.tabs.update).not.to.be.called
+          port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'activate:main:tab' }))
+          await vi.importActual('../../../app/v3/service-worker')
+
+          expect(chrome.tabs.update).not.toHaveBeenCalled()
         })
       })
     })
@@ -122,16 +126,19 @@ describe('app/v3/service-worker', () => {
       it('sets the mostRecentUrl', async () => {
         const url = 'some://url'
 
-        await port.onMessage.addListener.yield({ message: 'url:changed', url })[0]
-        expect(chrome.storage.local.set).to.be.calledWith({ mostRecentUrl: url })
+        port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'url:changed', url }))
+        await vi.importActual('../../../app/v3/service-worker')
+
+        expect(chrome.storage.local.set).toHaveBeenCalledWith({ mostRecentUrl: url })
       })
     })
 
     it('is a noop if message is not a supported message', async () => {
-      await port.onMessage.addListener.yield({ message: 'unsupported' })[0]
+      port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'unsupported' }))
+      await vi.importActual('../../../app/v3/service-worker')
 
-      expect(chrome.tabs.update).not.to.be.called
-      expect(chrome.storage.local.set).not.to.be.called
+      expect(chrome.tabs.update).not.toHaveBeenCalled()
+      expect(chrome.storage.local.set).not.toHaveBeenCalled()
     })
   })
 })

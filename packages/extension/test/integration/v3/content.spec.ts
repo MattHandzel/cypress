@@ -1,108 +1,115 @@
-require('../../spec_helper')
+import { describe, expect, beforeAll, it, vi } from 'vitest'
 
 describe('app/v3/content', () => {
   let port
   let chrome
   let window
 
-  before(() => {
+  beforeAll(async () => {
     port = {
       onMessage: {
-        addListener: sinon.stub(),
+        addListener: vi.fn(),
       },
-      postMessage: sinon.stub(),
+      postMessage: vi.fn(),
     }
 
     chrome = {
       runtime: {
-        connect: sinon.stub().returns(port),
+        connect: vi.fn().mockReturnValue(port),
       },
     }
 
     global.chrome = chrome
 
     window = {
-      addEventListener: sinon.stub(),
-      postMessage: sinon.stub(),
+      addEventListener: vi.fn(),
+      postMessage: vi.fn(),
     },
 
     global.window = window
-
-    require('../../../app/v3/content')
   })
 
   beforeEach(() => {
-    port.postMessage.reset()
-    window.postMessage.reset()
+    vi.resetModules()
+    vi.clearAllMocks()
   })
 
-  it('adds window message listener and port onMessage listener', () => {
-    expect(window.addEventListener).to.be.calledWith('message', sinon.match.func)
-    expect(port.onMessage.addListener).to.be.calledWith(sinon.match.func)
+  it('adds window message listener and port onMessage listener', async () => {
+    await vi.importActual('../../../app/v3/content')
+    expect(window.addEventListener).toHaveBeenCalledWith('message', expect.any(Function))
+    expect(port.onMessage.addListener).toHaveBeenCalledWith(expect.any(Function))
   })
 
   describe('messages from window (i.e Cypress)', () => {
     describe('on cypress:extension:activate:main:tab', () => {
       const data = { message: 'cypress:extension:activate:main:tab' }
 
-      it('posts message to port', () => {
-        window.addEventListener.yield({ data, source: window })
+      it('posts message to port', async () => {
+        window.addEventListener.mockImplementation((event, callback) => callback({ data, source: window }))
 
-        expect(port.postMessage).to.be.calledWith({
+        await vi.importActual('../../../app/v3/content')
+
+        expect(port.postMessage).toHaveBeenCalledWith({
           message: 'activate:main:tab',
         })
       })
 
-      it('is a noop if source is not the same window', () => {
-        window.addEventListener.yield({ data, source: {} })
+      it('is a noop if source is not the same window', async () => {
+        window.addEventListener.mockImplementation((event, callback) => callback({ data, source: {} }))
+        await vi.importActual('../../../app/v3/content')
 
-        expect(port.postMessage).not.to.be.called
+        expect(port.postMessage).not.toHaveBeenCalled()
       })
     })
 
     describe('on cypress:extension:url:changed', () => {
       const data = { message: 'cypress:extension:url:changed', url: 'the://url' }
 
-      it('posts message to port', () => {
-        window.addEventListener.yield({ data, source: window })
+      it('posts message to port', async () => {
+        window.addEventListener.mockImplementation((event, callback) => callback({ data, source: window }))
+        await vi.importActual('../../../app/v3/content')
 
-        expect(port.postMessage).to.be.calledWith({
+        expect(port.postMessage).toHaveBeenCalledWith({
           message: 'url:changed',
           url: data.url,
         })
       })
 
-      it('is a noop if source is not the same window', () => {
-        window.addEventListener.yield({ data, source: {} })
+      it('is a noop if source is not the same window', async () => {
+        window.addEventListener.mockImplementation((event, callback) => callback({ data, source: {} }))
+        await vi.importActual('../../../app/v3/content')
 
-        expect(port.postMessage).not.to.be.called
+        expect(port.postMessage).not.toHaveBeenCalled()
       })
     })
 
-    it('is a noop if message is not supported', () => {
+    it('is a noop if message is not supported', async () => {
       const data = { message: 'unsupported' }
 
-      window.addEventListener.yield({ data, source: window })
+      window.addEventListener.mockImplementation((event, callback) => callback({ data, source: window }))
+      await vi.importActual('../../../app/v3/content')
 
-      expect(port.postMessage).not.to.be.called
+      expect(port.postMessage).not.toHaveBeenCalled()
     })
   })
 
   describe('messages from port (i.e. service worker)', () => {
     describe('on main:tab:activated', () => {
-      it('posts message to window', () => {
-        port.onMessage.addListener.yield({ message: 'main:tab:activated' })
+      it('posts message to window', async () => {
+        port.onMessage.addListener.mockImplementation((callback) => callback({ message: 'main:tab:activated' }))
+        await vi.importActual('../../../app/v3/content')
 
-        expect(window.postMessage).to.be.calledWith({ message: 'cypress:extension:main:tab:activated' }, '*')
+        expect(window.postMessage).toHaveBeenCalledWith({ message: 'cypress:extension:main:tab:activated' }, '*')
       })
     })
 
-    it('is a noop if message is not main:tab:activated', () => {
+    it('is a noop if message is not main:tab:activated', async () => {
       const data = { message: 'unsupported' }
 
-      port.onMessage.addListener.yield({ data, source: window })
+      port.onMessage.addListener.mockImplementation((callback) => callback({ data, source: window }))
+      await vi.importActual('../../../app/v3/content')
 
-      expect(window.postMessage).not.to.be.called
+      expect(window.postMessage).not.toHaveBeenCalled()
     })
   })
 })
