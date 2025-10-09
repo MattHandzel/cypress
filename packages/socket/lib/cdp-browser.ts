@@ -67,6 +67,7 @@ export class CDPBrowserSocket extends Emitter implements SocketShape {
     }
 
     await encode([event, uuid, args], this._namespace).then((encoded: any) => {
+      // @ts-ignore - TODO: remove ts-ignore once @packages/socket bundles itself with declaration types
       window[`cypressSendToServer-${this._namespace}`](JSON.stringify(encoded))
     })
 

@@ -2,10 +2,14 @@
   "name": "@packages/extension",
   "version": "0.0.0-development",
   "private": true,
-  "main": "index.js",
+  "main": "lib-dist/index.js",
   "scripts": {
     "build": "gulp build",
-    "check-ts": "tsc --noEmit && yarn -s tslint",
+    "build-prod": "yarn build",
+    "build:app": "tsc -p tsconfig.app.json",
+    "build:background": "webpack-cli",
+    "build:lib": "tsc -p tsconfig.lib.json",
+    "check-ts": "tsc  -p tsconfig.app.json --noEmit && yarn -s tslint -p tsconfig.app.json",
     "clean": "gulp clean",
     "clean-deps": "rimraf node_modules",
     "postinstall": "echo '@packages/extension needs: yarn build'",
@@ -33,7 +37,8 @@
     "ts-loader": "9.5.2",
     "vitest": "^3.2.4",
     "webextension-polyfill": "0.4.0",
-    "webpack": "^5.88.2"
+    "webpack": "^5.88.2",
+    "webpack-cli": "^6.0.1"
   },
   "files": [
     "app",

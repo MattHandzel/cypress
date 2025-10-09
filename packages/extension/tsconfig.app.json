@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "app/**/*.ts"
+  ],
+  "compilerOptions": {
+    "rootDir": "./app",
+    "outDir": "./app-dist",
+    "target": "ES2022",
+    "module": "CommonJS"
+  }
+}

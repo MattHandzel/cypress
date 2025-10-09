@@ -24,6 +24,7 @@ export function client (uri: string, opts?: Partial<ManagerOptions & SocketOptio
     }
 
     // Connect the socket regardless of whether or not we have newly created it
+    // @ts-ignore - TODO: remove ts-ignore once @packages/socket bundles itself with declaration types
     window.cypressSockets[fullNamespace].connect()
 
     // @ts-expect-error TODO: fix type
@@ -47,6 +48,7 @@ export function createWebsocket ({ path, browserFamily }: { path: string, browse
     }
 
     // Connect the socket regardless of whether or not we have newly created it
+    // @ts-ignore - TODO: remove ts-ignore once @packages/socket bundles itself with declaration types
     window.cypressSockets[fullNamespace].connect()
 
     // @ts-expect-error TODO: fix type

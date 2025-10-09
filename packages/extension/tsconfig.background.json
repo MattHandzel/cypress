@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "app/**/*.ts"
+  ],
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS"
+  }
+}

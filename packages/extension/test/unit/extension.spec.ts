@@ -3,7 +3,7 @@ import { exec } from 'child_process'
 import fs from 'fs-extra'
 import eol from 'eol'
 import path from 'path'
-import extension from '../../index'
+import extension from '../../lib/index'
 
 vi.mock('../../index', async (importActual) => {
   const actual = await importActual()
@@ -34,7 +34,7 @@ describe('Extension', () => {
 
   describe('.getPathToExtension', () => {
     beforeEach(async () => {
-      const { getPathToExtension } = (await vi.importActual<typeof import('../../index')>('../../index')).default
+      const { getPathToExtension } = (await vi.importActual<typeof import('../../lib/index')>('../../index')).default
 
       // use the actual implementation for these tests
       vi.mocked(extension.getPathToExtension).mockImplementation(getPathToExtension)
